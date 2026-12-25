@@ -7,3 +7,6 @@ This repository is public so the site can be hosted; that does not grant a licen
 
 ## Adding a game
 Copy one `<section class="game">` block in `index.html`, change the words, colors and links, and put its pictures in `img/`. Set `data-repo` to the game's repository so its version and size show by themselves. Add a panel to the `trio` list at the top if it should be on the front.
+
+## Stats
+`stats/` adds up the installer downloads of every game from GitHub. Add new games to the `GAMES` list in it.

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Download stats</title>
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@125,850&family=Hanken+Grotesk:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c1a1c);--ink:light-dark(#0f2326,#eaf6f8);--soft:light-dark(#4b5f62,#a9bfc3);--ice:light-dark(#c4ecf5,#12363e)}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Hanken Grotesk",system-ui,sans-serif}
+h1,h2,b.n{font-family:Anybody,"Arial Black",Impact,sans-serif;font-stretch:125%;font-weight:850;line-height:1.05;margin:0}
+.in{max-width:1000px;margin:auto;padding-inline:max(16px,3vw)}p{margin:0;max-width:62ch}a{color:inherit}
+.top{background:var(--ice);padding-block:clamp(28px,5vw,56px)}.top a{font-weight:600}h1{font-size:clamp(28px,4.6vw,46px);margin:14px 0 26px}
+.sum{display:flex;flex-wrap:wrap;gap:18px 56px}.sum b.n{display:block;font-size:clamp(48px,9vw,88px)}
+.g{padding-block:30px;border-bottom:1px solid var(--ice)}.g h2{font-size:26px}.g p{color:var(--soft)}
+.r{display:grid;grid-template-columns:9.5em minmax(0,1fr) 3em;gap:12px;align-items:center;margin-top:12px;font-size:16px}.r i{display:block;height:22px;border-radius:4px;min-width:3px}.r span:last-child{font-weight:700;text-align:right}
+.note{padding-block:32px 56px;display:grid;gap:12px;color:var(--soft);font-size:16px}
+button{font:700 16px "Hanken Grotesk",sans-serif;min-height:46px;padding:8px 20px;border:0;border-radius:8px;background:var(--ink);color:var(--bg);cursor:pointer;margin-top:24px}
+@media(max-width:560px){.r{grid-template-columns:minmax(0,1fr) 3em}.r span:first-child{grid-column:1/-1;margin-bottom:-8px}}
+</style></head><body>
+<header class="top"><div class="in"><a href="../">FrostHanzo Games</a><h1>Download stats</h1>
+<div class="sum" aria-live="polite"><div><b class="n" id="new">…</b>new downloads (estimate)</div><div><b class="n" id="all">…</b>all downloads, with updates</div></div>
+<button id="again">Refresh</button> &nbsp;<span id="when"></span></div></header>
+<main class="in"><div id="games"></div>
+<div class="note"><p><b>New downloads</b> is a best guess at people getting a game for the first time. It leaves out installed games updating themselves and automatic checks, which fetch extra files that a person clicking Download doesn't.</p><p><b>All downloads</b> is GitHub's own count of every time an installer was fetched. It can take a while to catch up.</p></div></main>
+<script>{
+  const GAMES = [['Roost County', 'roost-county', '#a8371f'], ['Iron Meridian', 'iron-meridian', '#c79a45'], ['MonCubs Amethyst', 'moncubs-game', '#7b4bc0']]; // name, repository, color
+  const $ = i => document.getElementById(i), el = (t, x, c) => { const e = document.createElement(t); if (x != null) e.textContent = x; if (c) e.className = c; return e; };
+  async function releases(repo) {
+    const out = [];
+    for (let p = 1; p < 11; p++) { const r = await fetch(`https://api.github.com/repos/FrostHanzo/${repo}/releases?per_page=100&page=${p}`); if (!r.ok) throw r.status; const d = await r.json(); out.push(...d); if (d.length < 100) break; }
+    return out;
+  }
+  function count(list) {
+    let all = 0, fresh = 0;
+    for (const r of list) { const n = end => r.assets.filter(a => a.name.endsWith(end)).reduce((s, a) => s + a.download_count, 0), exe = n('.exe'); all += exe; fresh += Math.max(0, exe - n('.blockmap')); } // updates and automatic checks fetch the .blockmap as well; people don't
+    return { all, fresh, versions: list.length, last: list[0] };
+  }
+  async function load() {
+    $('again').disabled = true; $('when').textContent = 'Counting…';
+    try {
+      const rows = await Promise.all(GAMES.map(async ([name, repo, color]) => ({ name, color, ...count(await releases(repo)) }))), max = Math.max(1, ...rows.map(r => r.all));
+      $('new').textContent = rows.reduce((s, r) => s + r.fresh, 0).toLocaleString(); $('all').textContent = rows.reduce((s, r) => s + r.all, 0).toLocaleString();
+      $('games').replaceChildren(...rows.map(r => {
+        const g = el('section', null, 'g'); g.append(el('h2', r.name));
+        for (const [t, v, o] of [['New (estimate)', r.fresh, 1], ['All, with updates', r.all, .45]]) { const w = el('div', null, 'r'), b = el('i'), h = el('div'); b.style.cssText = `width:${v / max * 100}%;background:${r.color};opacity:${o}`; h.append(b); w.append(el('span', t), h, el('span', v.toLocaleString())); g.append(w); }
+        if (r.last) { const p = el('p', `${r.versions} versions so far. Newest is ${r.last.tag_name.replace(/^v/, '')}, ${new Date(r.last.published_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.`); p.style.marginTop = '12px'; g.append(p); }
+        return g; }));
+      $('when').textContent = 'Counted at ' + new Date().toLocaleTimeString(undefined, { timeStyle: 'short' });
+    } catch (e) { $('when').textContent = e === 403 || e === 429 ? 'GitHub only allows so many looks an hour. Try again later.' : "Couldn't reach GitHub. Check your connection and try again."; }
+    $('again').disabled = false;
+  }
+  $('again').onclick = load; load();
+}</script>
+</body></html>
