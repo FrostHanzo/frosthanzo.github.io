@@ -1,0 +1,90 @@
+{
+  "name": "slack-tide",
+  "productName": "Slack Tide",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Slack Tide for Windows",
+  "author": "Matthew Dornick",
+  "homepage": "https://github.com/FrostHanzo/frosthanzo.github.io",
+  "main": "main.js",
+  "game": {
+    "id": "slack-tide",
+    "appId": "io.github.frosthanzo.slacktide",
+    "title": "Slack Tide",
+    "color": "#07343c",
+    "from": ".."
+  },
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.github.frosthanzo.slacktide",
+    "productName": "Slack Tide",
+    "copyright": "© 2026 Matthew Dornick",
+    "files": [
+      "main.js",
+      "icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "..",
+        "to": "game",
+        "filter": [
+          "index.html",
+          "*.js",
+          "*.css",
+          "*.json",
+          "*.jpg",
+          "*.png",
+          "*.mp3",
+          "lib/**",
+          "icons/**",
+          "*.txt",
+          "!sw*.js",
+          "!desktop/**",
+          "!screenshots/**"
+        ]
+      }
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.png",
+      "artifactName": "Slack-Tide-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "Slack Tide",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "FrostHanzo",
+      "repo": "frosthanzo.github.io",
+      "releaseType": "release"
+    }
+  }
+}

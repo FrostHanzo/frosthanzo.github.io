@@ -1,0 +1,43 @@
+# Builds the Slack Tide Windows app and puts it in Releases every time the game changes on main.
+# Installed copies find the new version by themselves.
+name: Slack Tide Windows app
+
+on:
+  push:
+    branches: [main]
+    paths: ["slack-tide/**", "!slack-tide/README.md", "!slack-tide/screenshots/**", ".github/workflows/slack-tide-windows.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: slack-tide-windows
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Give this build the next version number
+        working-directory: slack-tide/desktop
+        run: npm version 1.0.${{ github.run_number }} --no-git-tag-version
+      - name: Install the build tools
+        working-directory: slack-tide/desktop
+        run: npm ci --no-audit --no-fund
+      - name: Build
+        working-directory: slack-tide/desktop
+        run: npx electron-builder --win --publish never
+      - name: Release it once every file is ready
+        working-directory: slack-tide/desktop/dist
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=1.0.${{ github.run_number }}
+          gh release create "v$V" Slack-Tide-Setup.exe Slack-Tide-Setup.exe.blockmap latest.yml --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Slack Tide $V" --notes "Windows app. Download **Slack-Tide-Setup.exe** and open it. If Windows says it protected your PC, click More info, then Run anyway. After that it updates itself."

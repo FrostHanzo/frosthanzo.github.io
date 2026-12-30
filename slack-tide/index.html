@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Slack Tide</title>
+<meta name="claude:search" content="Slack Tide is a 3D arcade skateboarding game set in a drained seaside swimming lido at sunrise. Skate two-minute runs or free skate, chaining flips, grabs, grinds, manuals and reverts into combos and clearing goals. Plays with touch, keyboard or gamepad. Also described as a skate park game, trick combo game or pro-skater style browser game.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="author" content="Matthew Dornick">
+<meta name="copyright" content="© 2026 Matthew Dornick. All rights reserved.">
+<meta name="description" content="A free 3D skateboarding game. Eight parks, big combos, controller, keyboard or touch.">
+<meta property="og:title" content="Slack Tide"><meta property="og:description" content="A free 3D skateboarding game. Play in your browser or download for Windows."><meta property="og:image" content="https://frosthanzo.github.io/img/slack.jpg"><meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#07343c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="fonts.css">
+<style>
+:root{color-scheme:dark;--coral:#ff5b3a;--sun:#ffd23f;--deep:#07343c;--foam:#fff6e6}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:#20343a;color:var(--foam);font:600 17px/1.35 "Barlow Semi Condensed",sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+h1,h2,.big{font-family:"Dela Gothic One",Impact,sans-serif;font-weight:400;line-height:1}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+button,label.btn{font:700 18px "Barlow Semi Condensed",sans-serif;color:var(--deep);background:var(--foam);border:0;border-radius:6px;min-height:46px;padding:10px 18px;cursor:pointer;display:inline-block;text-align:center}
+button.go{background:var(--coral);color:#250700}
+.fo:focus,button:focus-visible,label:focus-within{outline:3px solid var(--sun);outline-offset:2px}
+.hide{display:none!important}
+#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 2px 6px #0007}
+#score{position:absolute;left:16px;top:12px;font-size:28px}
+#sp{position:absolute;left:16px;top:48px;width:130px;height:9px;border-radius:5px;background:#0006;overflow:hidden}
+#sp i{display:block;height:100%;width:0;background:var(--sun)}#sp.full i{background:var(--coral)}
+#time{position:absolute;left:50%;top:12px;transform:translateX(-50%);font-size:28px}
+#pause{position:absolute;right:12px;top:10px;pointer-events:auto;min-height:44px;background:#07343cbb;color:var(--foam);padding:8px 14px}
+#combo{position:absolute;left:8%;right:8%;top:77%;text-align:center}
+#pts{font-size:26px;color:var(--sun)}#line{font-size:18px;max-height:3.9em;overflow:hidden}
+#combo.ok #pts{color:#9dffc9}#combo.bad #pts{color:#ff9c86;text-decoration:line-through}
+#msg{position:absolute;left:0;right:0;top:19%;text-align:center;font-size:24px;padding:0 16px}
+#bal{position:absolute;left:50%;top:36%;width:190px;height:12px;margin-left:-95px;border-radius:6px;background:linear-gradient(90deg,var(--coral),#fff9 35%,#fff9 65%,var(--coral))}
+#bal i{position:absolute;left:50%;top:-6px;width:6px;height:24px;margin-left:-3px;background:var(--deep);border:1px solid #fff;border-radius:3px}
+#touch{position:fixed;inset:0;pointer-events:none}
+#pad{position:absolute;left:0;top:25%;bottom:0;width:46%;pointer-events:auto}
+#ring{position:absolute;width:116px;height:116px;border-radius:50%;border:3px solid #fff9;background:#07343c55;left:22px;bottom:34px}
+#knob{position:absolute;width:52px;height:52px;left:29px;top:29px;border-radius:50%;background:var(--foam)}
+.tb{position:absolute;pointer-events:auto;width:68px;height:68px;border-radius:50%;padding:0;font-size:16px;background:#07343caa;color:#fff;border:3px solid var(--k);display:grid;place-items:center;font-weight:700}
+.tb.on{background:var(--k);color:#07343c}.tb.s{width:80px;height:44px;border-radius:22px}
+.panel{position:fixed;inset:0;overflow-y:auto;touch-action:pan-y;padding:24px 20px;display:flex;flex-direction:column}
+#menu{background:linear-gradient(#0a1d2200 42%,#0a1d22e6 80%)}
+#menu h1{font-size:clamp(46px,13vw,104px);color:var(--foam);text-shadow:0 4px 0 var(--coral)}
+#menu .in{margin-top:auto;max-width:620px;width:100%}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+#pan{background:#07343ceb}#pan>div{margin:auto;width:100%;max-width:640px}
+#pan h2{font-size:32px;margin-bottom:12px}#pan ul{list-style:none;padding:0}
+#pan li{padding:7px 0;border-bottom:1px solid #fff2;display:flex;gap:10px;justify-content:space-between}
+button:disabled{opacity:.35}#pan li{align-items:center}#pan li b{text-align:right}#pan li button{min-height:40px;padding:6px 16px}.st i{flex:1;height:12px;border-radius:6px;background:#fff2;overflow:hidden}.st i b{display:block;height:100%;background:var(--sun)}.st span:first-child{width:86px}#pan li.vol{gap:14px}.vol label{width:112px}.vol output{width:52px;text-align:right}.vol input{-webkit-appearance:none;appearance:none;flex:1;min-width:0;height:44px;margin:0;background:none;touch-action:pan-y;cursor:pointer;border-radius:8px}.vol input::-webkit-slider-runnable-track{height:10px;border-radius:5px;background:linear-gradient(90deg,var(--sun) var(--v),#fff3 var(--v))}.vol input::-moz-range-track{height:10px;border-radius:5px;background:linear-gradient(90deg,var(--sun) var(--v),#fff3 var(--v))}.vol input::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-9px;border-radius:50%;background:var(--foam);border:0;box-shadow:0 2px 6px #0007}.vol input::-moz-range-thumb{width:28px;height:28px;border-radius:50%;background:var(--foam);border:0;box-shadow:0 2px 6px #0007}#padline{min-height:1.4em;margin-top:8px;color:var(--sun)}
+#now{position:fixed;left:16px;top:76px;max-width:min(300px,56vw);padding:9px 14px;border-left:4px solid var(--sun);background:#07343cd9;border-radius:4px;opacity:0;transform:translateX(-14px);transition:.35s;pointer-events:none}#now.on{opacity:1;transform:none}#now b,#now span{display:block;overflow-wrap:break-word}#now span{font-size:15px;opacity:.8}.t #now{top:auto;bottom:168px;max-width:min(230px,38vw);padding:7px 10px;font-size:15px}.t #now span{font-size:14px}
+#pan li.d{color:var(--sun)}
+.riders button{background:#fff2;color:var(--foam)}.riders button.on{background:var(--sun);color:var(--deep)}
+#load{position:fixed;inset:0;background:var(--deep);display:grid;place-items:center;text-align:center;padding:24px}
+.t #combo{top:78px}.t #msg{top:23%}
+@media(max-height:480px){#combo{top:58%}.t #combo{top:50px}#bal{top:33%}#msg,.t #msg{top:40%}#menu h1{font-size:46px}}
+#getIt[hidden],#getIt [hidden]{display:none}#appNote:empty{display:none}#appNote{margin-top:8px}.by{margin-top:12px;font-size:14px;opacity:.75}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="hud" class="hide"><div id="score" class="big">0</div><div id="sp"><i></i></div><div id="time" class="big">2:00</div><button id="pause">Pause</button><div id="msg" class="big"></div><div id="bal" class="hide"><i></i></div><div id="combo"><div id="pts" class="big"></div><div id="line"></div></div></div>
+<div id="now" role="status"></div><div id="touch" class="hide"><div id="pad"><div id="ring"><div id="knob"></div></div></div></div>
+<div id="menu" class="panel hide"><div class="in"><h1>Slack Tide</h1><p>They drained the old lido. We brought boards.</p>
+<div class="row riders" id="riders"></div>
+<div class="row"><button class="go" id="run">2-minute run</button><button id="free">Free skate</button><button id="how">Controls</button><button id="goals">Goals</button><button id="stat">Stats</button><button id="spec">Specials</button><button id="padb">Controller</button><button id="musb">Music</button><button id="lvl">Park: The Lido</button><button id="phys">Physics: realistic</button></div><p id="padline"></p><div class="row" id="getIt" hidden><button id="install">Install free</button><button id="winApp" hidden>Get the Windows app</button><button id="update" class="go" hidden>Update ready, tap to load it</button></div><p id="appNote"></p><p class="by">Created by Matthew Dornick. © 2026</p></div></div>
+<div id="pan" class="panel hide"><div id="panin"></div></div>
+<input type="file" id="song" accept="audio/*" class="hide">
+<div id="load"><div><h2 class="big">Slack Tide</h2><p id="lt">Draining the pool…</p></div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+<script>addEventListener('error',e=>{const l=document.getElementById('lt');if(l)l.textContent='Could not start: '+(e.message||'the 3D library did not load. Reload the page.')},true)</script>
+<script type="module" src="./game.js"></script>
+<script src="./app.js"></script>
+</body></html>
