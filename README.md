@@ -10,3 +10,6 @@ Copy one `<section class="game">` block in `index.html`, change the words, color
 
 ## Stats
 `stats/` adds up the installer downloads of every game from GitHub. Add new games to the `GAMES` list in it.
+
+## Slack Tide
+The game lives in this repository, in `slack-tide/`, and its Windows installers are this repository's Releases. The other games have repositories of their own.
