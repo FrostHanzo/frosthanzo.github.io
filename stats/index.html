@@ -24,7 +24,7 @@ button{font:700 16px "Hanken Grotesk",sans-serif;min-height:46px;padding:8px 20p
 <main class="in"><div id="games"></div>
 <div class="note"><p><b>New downloads</b> is a best guess at people getting a game for the first time. It leaves out installed games updating themselves and automatic checks, which fetch extra files that a person clicking Download doesn't.</p><p><b>All downloads</b> is GitHub's own count of every time an installer was fetched. It can take a while to catch up.</p></div></main>
 <script>{
-  const GAMES = [['Roost County', 'roost-county', '#a8371f'], ['Iron Meridian', 'iron-meridian', '#c79a45'], ['MonCubs Amethyst', 'moncubs-game', '#7b4bc0'], ['Slack Tide', 'frosthanzo.github.io', '#1f8a94']]; // name, repository, color
+  const GAMES = [['Roost County', 'roost-county', '#a8371f'], ['Iron Meridian', 'iron-meridian', '#c79a45'], ['MonCubs Amethyst', 'moncubs-game', '#7b4bc0'], ['Slack Tide', 'frosthanzo.github.io', '#1f8a94'], ['Dreamland Dash', 'dreamland-dash', '#4a52c9']]; // name, repository, color
   const $ = i => document.getElementById(i), el = (t, x, c) => { const e = document.createElement(t); if (x != null) e.textContent = x; if (c) e.className = c; return e; };
   async function releases(repo) {
     const out = [];

@@ -8,11 +8,13 @@
 main{width:min(960px,96vw)}h1{margin:8px 0;color:#ffe58a;font-size:clamp(22px,4vw,34px)}
 canvas{display:block;width:100%;height:auto;border:4px solid #fff1b8;border-radius:12px;background:#86d9ff;image-rendering:pixelated}
 p{line-height:1.5;color:#e3e7ff;margin:8px 0}kbd{background:#30365d;padding:2px 7px;border-radius:5px;border:1px solid #59618e}
-</style></head>
+/* in the Windows app the game fills the whole screen */
+.app body{display:block;min-height:0}.app main{width:min(100vw,177.78vh);height:min(56.25vw,100vh);margin:0 auto}.app h1,.app p{display:none}.app canvas{border:0;border-radius:0;height:100%}
+</style><script>if(location.protocol==='app:')document.documentElement.classList.add('app')</script></head>
 <body><main><h1>Dreamland Dash</h1>
 <canvas id="game" width="960" height="540" tabindex="0" aria-label="Side-scrolling platform game"></canvas>
 <p><b>Move:</b> <kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd> · <b>Jump (x2):</b> <kbd>Space</kbd> <kbd>↑</kbd> <kbd>W</kbd> · <b>Drop through ledge:</b> <kbd>↓</kbd> <kbd>S</kbd> · <b>Pick up / throw:</b> <kbd>X</kbd> <kbd>Z</kbd> · <b>Sprint:</b> <kbd>Shift</kbd> (+25%) · <b>Dash:</b> <kbd>Ctrl</kbd> · <b>Star item:</b> <kbd>Q</kbd> · <b>Ride pony (World 4):</b> <kbd>E</kbd> · <b>Pause:</b> <kbd>P</kbd> · <b>Retry world:</b> <kbd>R</kbd> · <b>Menu:</b> <kbd>Esc</kbd></p>
-<p>Grab the glowing turnips and toss them at grumpy little creatures. Reach the star gate in each of 12 worlds! Pick one of three heroes before each run. Original mini-game inspired by classic 8-bit platform adventures.</p></main>
+<p>Grab the glowing turnips and toss them at grumpy little creatures. Reach the star gate in each of 12 worlds! Pick one of four heroes before each run. Original mini-game inspired by classic 8-bit platform adventures.</p></main>
 <script>
 (()=> {
 const c=document.getElementById('game'),g=c.getContext('2d');

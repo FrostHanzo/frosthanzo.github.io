@@ -19,4 +19,4 @@ Copy one `<section class="game">` block in `index.html`, change the words, color
 The game lives in this repository, in `slack-tide/`, and its Windows installers are this repository's Releases. The other games have repositories of their own.
 
 ## Dreamland Dash
-A browser-only platformer that lives in `dreamland-dash/` (a single `index.html`). No Windows installer yet.
+The browser copy of the platformer lives in `dreamland-dash/` (a single `index.html`). Its source, Windows app and Releases are in the separate `dreamland-dash` repository; keep the two `index.html` files the same.
