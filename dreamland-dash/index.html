@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dreamland Dash</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#171b3a;color:#fff;font:16px system-ui;display:grid;place-items:center;min-height:100vh}
+main{width:min(960px,96vw)}h1{margin:8px 0;color:#ffe58a;font-size:clamp(22px,4vw,34px)}
+canvas{display:block;width:100%;height:auto;border:4px solid #fff1b8;border-radius:12px;background:#86d9ff;image-rendering:pixelated}
+p{line-height:1.5;color:#e3e7ff;margin:8px 0}kbd{background:#30365d;padding:2px 7px;border-radius:5px;border:1px solid #59618e}
+</style></head>
+<body><main><h1>Dreamland Dash</h1>
+<canvas id="game" width="960" height="540" tabindex="0" aria-label="Side-scrolling platform game"></canvas>
+<p><b>Move:</b> <kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd> · <b>Jump (x2):</b> <kbd>Space</kbd> <kbd>↑</kbd> <kbd>W</kbd> · <b>Drop through ledge:</b> <kbd>↓</kbd> <kbd>S</kbd> · <b>Pick up / throw:</b> <kbd>X</kbd> <kbd>Z</kbd> · <b>Sprint:</b> <kbd>Shift</kbd> (+25%) · <b>Dash:</b> <kbd>Ctrl</kbd> · <b>Star item:</b> <kbd>Q</kbd> · <b>Ride pony (World 4):</b> <kbd>E</kbd> · <b>Pause:</b> <kbd>P</kbd> · <b>Retry world:</b> <kbd>R</kbd> · <b>Menu:</b> <kbd>Esc</kbd></p>
+<p>Grab the glowing turnips and toss them at grumpy little creatures. Reach the star gate in each of 12 worlds! Pick one of three heroes before each run. Original mini-game inspired by classic 8-bit platform adventures.</p></main>
+<script>
+(()=> {
+const c=document.getElementById('game'),g=c.getContext('2d');
+const W=c.width,H=c.height,keys={};
+const TOTAL=12,MOUNT_LEVEL=4,floorY=470;
+let cam=0,score=0,lives=3,won=false,dead=false,level=1,jumpQueued=false,dashQueued=false,burstQueued=false,coinCount=0,starItems=[],hearts=[],lifeFlash=0;const MAXLIVES=9;
+let state='menu',paused=false,cleared=false,clearT=0,introT=0,saved=false,menuT=0,unlocked=1,best=0;
+let ui={items:[],focus:0,cols:1};
+let charIdx=0,pendingLevel=1;
+let levelMs=0,runMs=0,lastTime=0,newBest=false,lastT=performance.now(),bestTimes=Array(TOTAL).fill(0);
+let worldW=2700,player,platforms,veggies,coins,foes,shots,goal,hazards,theme,mounts=[],puffs=[],eQueued=false;
+try{unlocked=Math.max(1,Math.min(TOTAL,+localStorage.getItem('dd_unlocked')||1));best=+localStorage.getItem('dd_best')||0;charIdx=Math.max(0,Math.min(3,+localStorage.getItem('dd_char')||0));const bt=JSON.parse(localStorage.getItem('dd_times')||'[]');bestTimes=Array.from({length:TOTAL},(_,i)=>+bt[i]||0);}catch(e){}
+function save(){try{localStorage.setItem('dd_unlocked',unlocked);localStorage.setItem('dd_best',best);localStorage.setItem('dd_char',charIdx);localStorage.setItem('dd_times',JSON.stringify(bestTimes));}catch(e){}}
+// stopwatch text: m:ss.cc
+function fmt(ms){const t=Math.floor(ms/10);return Math.floor(t/6000)+':'+String(Math.floor(t/100)%60).padStart(2,'0')+'.'+String(t%100).padStart(2,'0');}
+
+// theme: [skyTop, skyBottom, hills, platformTop, platformBody, dark?]
+const themes=[
+ ['#78d8ff','#e9f9ff','#a5e7b2','#74d66b','#6b4a9b',0],
+ ['#ff9f8a','#ffe6c7','#f4b37a','#8fd66b','#8a4a7b',0],
+ ['#6b7bd6','#cfd8ff','#8fa3e0','#7fe3d0','#4d4aa0',0],
+ ['#ffa6d9','#fff0fa','#f6c6e8','#ffe36b','#b0558f',0],
+ ['#1f2a5e','#5a6bb0','#2f6f6a','#58c47a','#3a2f66',1],
+ ['#ff6e5a','#ffd08a','#c8553e','#ffb24a','#6b2d3c',0],
+ ['#8fd4ff','#f4fcff','#d4ecf8','#e8f8ff','#5a78b0',0],
+ ['#2a1a5e','#8a5bd0','#5a3a9a','#ffe58a','#34226b',1],
+ ['#4fc3d9','#d6f7ff','#2c9fb0','#ffd37a','#2f6f9a',0],
+ ['#4a4f6e','#aab2d6','#6a7096','#8fe3ff','#3a3d63',0],
+ ['#ffb347','#fff0c9','#d9822b','#e8a33a','#7a3f2a',0],
+ ['#12002e','#c04fd6','#6d2a9e','#ff8be0','#2a1250',1]
+];
+const worldNames=['Sunny Meadow','Peach Dusk','Crystal Caves','Candy Clouds','Midnight Marsh','Ember Ridge','Frost Peaks','Starlight Citadel','Sunken Reef','Storm Spire','Autumn Grove','Dream Core'];
+
+// ---------- Heroes ----------
+// spd: run-speed multiplier · g: gravity (world gravity is 25% lower than the original .493) · j1/j2: first/second jump launch speed (jump height = j²/2g)
+const GRAV=.444*1.05;   // 5% heavier than before
+const CHARS=[
+ {name:'Bounce',spd:1.05,g:GRAV,j1:10.5,j2:10.5,shirt:'#3154b8',hat:'#f5d64e',band:'#d64f65',shoe:'#563d75',blurb:['Normal speed','Big single & double jump']},
+ {name:'Zip',spd:1.44375,g:GRAV,j1:8,j2:11.8,shirt:'#d6492f',hat:'#ffffff',band:'#2fbf71',shoe:'#2b2b45',blurb:['37% faster','Short hop, huge double jump']},
+ {name:'Puff',spd:.7875,g:GRAV*.6,j1:7.8,j2:7.8,shirt:'#8a5bd0',hat:'#ffb3dd',band:'#8fe3ff',shoe:'#f3e9ff',blurb:['25% slower, low gravity','Floats through the air']},
+ {name:'Tank',spd:.5,g:GRAV,j1:12.2,j2:12.2,shirt:'#2f8f6b',hat:'#c9d1d9',band:'#f08a24',shoe:'#3b3b3b',blurb:['Half speed, no float','Max single & double jump']}
+];
+const demo=CHARS.map(()=>({y:0,vy:0,t:0,dj:false}));
+
+// ---------- Levels ----------
+const levelMaps=[];
+// Seeded RNG so every world is identical on every playthrough.
+function rng(seed){return()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function nearestSeg(map,cx){let seg=map.platforms[0],bd=1e9;map.platforms.forEach(s=>{const d=cx<s[0]?s[0]-cx:cx>s[0]+s[1]?cx-s[0]-s[1]:0;if(d<bd){bd=d;seg=s;}});return seg;}
+
+// Every world is assembled from a recipe of sections, so each one has its own shape and rhythm:
+//   run      flat ground with foes / hazards / ledges / turnips
+//   pit      short gap bridged by a stepping stone
+//   bridge   long pit crossed by a chain of floating ledges (flat | wave | zigzag | up | hill)
+//   stairs   ground with a staircase of ledges (up | pyramid | zigzag)
+//   islands  a chain of small ground islands over pits
+//   gauntlet hazards and patrolling foes at a steady rhythm
+//   arena    dense foes with high ledges
+function buildWorld(lv,tag,fly,recipe){
+ const r=rng(lv*7331+17),R=(a,b)=>a+r()*(b-a),RI=(a,b)=>Math.round(R(a,b));
+ const m={platforms:[],ledges:[],fruit:[],coins:[],enemies:[],hazards:[],stars:[],fly,tag,width:0,gate:0};
+ let x=0;
+ const ground=w=>{const last=m.platforms[m.platforms.length-1],sx=x;if(last&&last[0]+last[1]===x)last[1]+=w;else m.platforms.push([x,w]);x+=w;return sx;};
+ const coin=(cx,cy)=>m.coins.push([Math.round(cx),Math.round(cy)]);
+ const cand=[];   // possible spots for the level's two turnips (resting on the ground)
+ // Turnips always sit right on a surface (ledge top y-27 / ground floorY-27); coins form tidy rows above ledges.
+ const ledge=(lx,ly,lw,fr=false,co=true)=>{lx=Math.round(lx);ly=Math.round(ly);m.ledges.push([lx,ly,lw]);
+  if(co){const n=Math.min(3,Math.floor(lw/42)),x0=lx+lw/2-(n-1)*16;for(let i=0;i<n;i++)coin(x0+i*32,ly-40);}};
+ const stone=(a,b)=>{if(b-a>70)ledge((a+b)/2-55,RI(365,392),110,false);};
+ // Foes only get the free stretches BETWEEN hazards (35px apron each side), never overlap a hazard,
+ // and nothing spawns in the first 330px of a world. (Call hazards() before foes().)
+ const foes=(sx,len,k,types=['walker'])=>{
+  const lo=sx+(sx===0?330:50),hi=sx+len-50;if(k<=0||hi-lo<90)return;
+  const hz=m.hazards.map((hx,i)=>[hx-35,hx+(i%2?48:58)+35]).filter(([a,b])=>b>lo&&a<hi).sort((p,q)=>p[0]-q[0]);
+  let free=[],cur=lo;for(const [a,b] of hz){if(a-cur>=80)free.push([cur,a]);cur=Math.max(cur,b);}if(hi-cur>=80)free.push([cur,hi]);
+  while(free.length<k){free.sort((p,q)=>(q[1]-q[0])-(p[1]-p[0]));if(!free.length||free[0][1]-free[0][0]<190)break;const [a,b]=free[0];free.splice(0,1,[a,(a+b)/2],[(a+b)/2,b]);}
+  if(free.length>k){free.sort((p,q)=>(q[1]-q[0])-(p[1]-p[0]));free=free.slice(0,k);}
+  free.sort((p,q)=>p[0]-q[0]).forEach(([fa,fb],i)=>{const a=Math.round(fa+8),b=Math.max(a,Math.round(fb-8-34));m.enemies.push([Math.round((a+b)/2),a,b,types[i%types.length]]);});
+ };
+ const hazards=(sx,len,k)=>{
+  const lo=sx+120,hi=sx+len-150;if(k<=0||hi<lo)return;
+  k=Math.min(k,Math.floor((hi-lo)/220)+1);
+  for(let i=0;i<k;i++)m.hazards.push(Math.round(k===1?lo+(hi-lo)*R(.3,.7):lo+(hi-lo)*i/(k-1)+R(-12,12)));
+ };
+ // Bonus ledges form a purposeful high route: one right over each hazard first, then evenly spaced extras, all at one height.
+ const ledges=(sx,len,k)=>{
+  const lo=sx+135,hi=sx+len-135,cs=[];
+  m.hazards.forEach((hx,i)=>{const c=hx+(i%2?24:29);if(c>=lo&&c<=hi&&cs.length<k)cs.push(c);});
+  for(let j=0;cs.length<k&&j<k;j++){const c=lo+(hi-lo)*(j+.5)/k;if(hi>lo&&cs.every(v=>Math.abs(v-c)>200))cs.push(c);}
+  const zone=(len-120)/Math.max(1,k);
+  for(let i=0;i<k;i++){const lw=RI(120,160);R(0,Math.max(1,zone-lw));RI(315,385);}   // (draws kept so the seeded layout is unchanged)
+  cs.forEach(c=>ledge(c-75,350,150));
+ };
+ // ground tidy-up: a straight row of coins (skipping hazards and plants) and evenly spaced turnips resting on the ground
+ const blocked=(cx,pad=0)=>m.hazards.some(hx=>cx>hx-45-pad&&cx<hx+105+pad)||m.enemies.some(e=>e[3]==='plant'&&Math.abs(cx-(e[0]+17))<45+pad);
+ // coins run along the ground; where a walker patrols they hop up above its head instead (a reward for jumping/stomping)
+ const walkerZone=cx=>m.enemies.some(e=>e[3]==='walker'&&cx>e[1]-14&&cx<e[2]+48);
+ const gcoins=(sx,len)=>{for(let cx=sx+(sx===0?230:80);cx<sx+len-50;cx+=130)if(!blocked(cx))coin(cx,walkerZone(cx)?floorY-95:floorY-30);};
+ const tidy=(sx,len)=>{
+  const n=Math.max(1,Math.round(len/480));
+  for(let i=0;i<n;i++){const c0=sx+len*(i+.5)/n;
+   for(const off of [0,110,-110,220,-220]){const cx=c0+off;if(cx>sx+40&&cx<sx+len-40&&!blocked(cx,15)){cand.push([Math.round(cx),floorY-27]);break;}}}
+  gcoins(sx,len);
+ };
+ // (the k throw-away draws keep every seeded layout identical to before)
+ const gfruit=(sx,len,k)=>{for(let i=0;i<k;i++)R(-40,40);tidy(sx,len);};
+ const S={
+  run(len,o={}){const sx=ground(len);hazards(sx,len,o.haz||0);foes(sx,len,o.foe||0,o.types);ledges(sx,len,o.led||0);gfruit(sx,len,o.gf||0);},
+  pit(w){const a=x;x+=w;stone(a,x);},
+  bridge(len,style){
+   const a=x;x+=len;const xs=[];let cx=a+RI(0,18);
+   for(;;){let lw=RI(95,130);if(cx+lw>a+len)lw=Math.max(70,a+len-cx);xs.push([cx,lw]);if(cx+lw>=a+len-45)break;cx+=lw+RI(40,80);}
+   let py=null;
+   xs.forEach(([lx,lw],i)=>{
+    const t=xs.length>1?i/(xs.length-1):0,pY=py;let y;
+    if(style==='flat')y=350+R(-10,10);
+    else if(style==='wave')y=345+48*Math.sin(i*1.15);
+    else if(style==='zigzag')y=i%2?300:378;
+    else if(style==='up')y=388-120*t;
+    else y=388-115*Math.sin(Math.PI*(.08+.84*t));
+    y=py===null?Math.max(y,378):Math.max(py-72,Math.min(py+85,y));
+    y=Math.max(262,Math.min(392,y));py=y;ledge(lx,y,lw);
+    if(i>0){const pe=xs[i-1][0]+xs[i-1][1];if(lx-pe>12)coin((pe+lx)/2,Math.min(pY,y)-58);}   // coin arcing over each gap
+   });
+  },
+  stairs(len,n,dir,o={}){
+   const sx=ground(len);hazards(sx,len,o.haz||0);foes(sx,len,o.foe||0,o.types);
+   const step=(len-240)/(n-1);
+   let pe=null,pyy=0;
+   for(let i=0;i<n;i++){
+    const t=i/(n-1);let h;
+    if(dir==='up')h=t;else if(dir==='pyramid')h=1-Math.abs(2*t-1);else h=i%2?1:.15;
+    const yy=392-h*135,lx=sx+60+step*i;
+    ledge(lx,yy,100,h>=.99);
+    if(pe!==null)coin((pe+lx)/2,Math.min(pyy,yy)-58);
+    pe=lx+100;pyy=yy;
+   }
+   gfruit(sx,len,o.gf||0);
+  },
+  islands(k,o={}){
+   for(let i=0;i<k;i++){
+    const a=x;x+=RI(o.gmin||105,o.gmax||150);stone(a,x);
+    const w=RI(o.wmin||240,o.wmax||330),sx=ground(w);
+    if(r()<(o.hz===undefined?.4:o.hz)&&w>=300)m.hazards.push(Math.round(sx+w/2-29));
+    else if((o.types||['walker','plant'])[i%2]==='plant')m.enemies.push([Math.round(sx+w/2-17),sx+30,sx+w-64,'plant']);
+    else m.enemies.push([Math.round(sx+w/2-17),sx+36,sx+w-72,'walker']);
+    if(r()<.6){RI(315,375);ledge(sx+w/2-60,350,120);}
+    gcoins(sx,w);
+   }
+  },
+  gauntlet(len,o={}){
+   const sx=ground(len),sp=o.sp||250,types=o.types||['walker','plant'];let k=0;
+   for(let hx=sx+130;hx<sx+len-160;hx+=sp,k++){
+    m.hazards.push(hx);const nx=hx+sp;
+    if(nx<sx+len-160){const a=hx+75,b=nx-45;m.enemies.push([Math.round((a+b)/2),a,b,types[k%types.length]]);}
+   }
+   ledges(sx,len,o.led||1);gfruit(sx,len,2);
+  },
+  arena(len,o={}){const sx=ground(len);hazards(sx,len,o.haz||1);foes(sx,len,o.foe||5,o.types||['walker','plant']);ledges(sx,len,o.led||2);gfruit(sx,len,2);}
+ };
+ recipe.forEach(([name,...args])=>S[name](...args));
+ m.width=x;m.gate=x-150;
+ const pick=f=>m.ledges.reduce((b,l)=>Math.abs(l[0]+l[2]/2-m.width*f)<Math.abs(b[0]+b[2]/2-m.width*f)?l:b,m.ledges[0]);
+ // exactly two turnips per world: one early (~20% in) and one mid-level (~60% in), both resting on the ground
+ const near=(list,f)=>list.reduce((b,c)=>Math.abs(c[0]-m.width*f)<Math.abs(b[0]-m.width*f)?c:b,list[0]);
+ const t1=near(cand,.2),others=cand.filter(c=>c!==t1),far=others.filter(c=>Math.abs(c[0]-t1[0])>400);
+ m.fruit=[t1,near(far.length?far:others,.6)];
+ // coins arcing over every hazard guide the jump
+ m.hazards.forEach((hx,i)=>{const mid=hx+(i%2?48:58)/2;coin(mid-50,floorY-70);coin(mid,floorY-100);coin(mid+50,floorY-70);});
+ // final sanity pass: no coin may sit inside/against a ledge, on a hazard or on a plant, or too close to another coin
+ const bad=([cx,cy])=>m.ledges.some(([lx,ly,lw])=>cx>lx-14&&cx<lx+lw+14&&cy>ly-16&&cy<ly+34)
+  ||m.hazards.some((hx,i)=>cx>hx-6&&cx<hx+(i%2?48:58)+6&&cy>floorY-46)
+  ||m.enemies.some(e=>e[3]==='plant'&&Math.abs(cx-(e[0]+17))<30&&cy>floorY-80);
+ m.coins=m.coins.filter(c=>!bad(c)).filter((c,i,a)=>a.findIndex(d=>Math.hypot(d[0]-c[0],d[1]-c[1])<22)===i);
+ [.3,.66].forEach(f=>{const l=pick(f),sx=Math.round(l[0]+l[2]/2),sy=l[1]-80;m.stars.push([sx,sy]);m.coins=m.coins.filter(([cx,cy])=>Math.hypot(cx-sx,cy-sy)>40);});
+ // extra-life hearts: one per world (two from world 7 on), each on a ledge of its own (never a star ledge), spread along the level
+ const used=m.stars.map(([sx])=>sx);m.hearts=[];
+ (level_n=>{const fr=level_n>=7?[.15,.5]:[.45];fr.forEach(f=>{
+  const opts=m.ledges.filter(l=>!used.includes(Math.round(l[0]+l[2]/2))&&l[0]>400&&l[0]<m.width-400&&m.hearts.every(h=>Math.abs(h[0]-(l[0]+l[2]/2))>800));
+  if(!opts.length)return;
+  const l=opts.reduce((b,c)=>Math.abs(c[0]-m.width*f)<Math.abs(b[0]-m.width*f)?c:b),hx=Math.round(l[0]+l[2]/2),hy=l[1]-48;
+  m.hearts.push([hx,hy]);m.coins=m.coins.filter(([cx,cy])=>Math.hypot(cx-hx,cy-hy)>34);});})(lv);
+ return m;
+}
+levelMaps.push(
+ // 1 Sunny Meadow: a gentle stroll. Long flat ground, tiny gaps, walkers only.
+ buildWorld(1,'A gentle stroll — learn the ropes',{n:3,sw:0},[
+  ['run',720,{foe:1,led:3,gf:2}],['pit',90],['run',600,{foe:2,haz:1,led:2,gf:2}],['pit',100],['run',640,{foe:2,haz:1,led:3,gf:2}],
+  ['pit',105],['run',600,{foe:2,haz:2,led:2}],['pit',110],['run',720,{foe:2,haz:1,led:3,gf:2}]]),
+ // 2 Peach Dusk: island hopping. Small islands over wide pits, plants and walkers.
+ buildWorld(2,'Island hopping — mind the gaps!',{n:4,sw:0},[
+  ['run',520,{foe:1,led:2,gf:1}],['islands',7,{wmin:240,wmax:330,gmin:105,gmax:150,hz:.45}],['run',560,{foe:2,haz:1,led:2}]]),
+ // 3 Crystal Caves: staircases of ledges to climb.
+ buildWorld(3,'Climb the crystal staircases',{n:5,sw:3},[
+  ['run',560,{foe:1,gf:2}],['stairs',760,4,'up',{foe:1}],['run',260],['pit',120],['stairs',900,5,'pyramid',{foe:2,haz:1}],
+  ['pit',110],['stairs',760,4,'zigzag',{foe:1,haz:1}],['run',640,{foe:2,haz:1,led:2}]]),
+ // 4 Candy Clouds: wide open ground broken by floating-ledge bridges. Cloud Ponies live here.
+ buildWorld(4,'Cloud Ponies wait along the way — press E to ride!',{n:6,sw:3},[
+  ['run',900,{foe:2,haz:1,led:3,gf:2}],['bridge',480,'wave'],['run',760,{foe:2,haz:2,led:2,gf:1}],['bridge',520,'flat'],
+  ['run',840,{foe:3,haz:2,led:3}],['bridge',420,'hill'],['run',600,{foe:2,haz:1,led:2,gf:2}]]),
+ // 5 Midnight Marsh: hazard gauntlets with swaying plants.
+ buildWorld(5,'Hazard gauntlet — time your jumps',{n:4,sw:0},[
+  ['run',560,{foe:1,types:['plant'],gf:2}],['gauntlet',1000,{sp:260}],['pit',120],['gauntlet',1000,{sp:240,types:['plant','walker']}],
+  ['pit',130],['gauntlet',900,{sp:230}],['run',600,{foe:2,types:['plant','walker'],haz:1,led:2}]]),
+ // 6 Ember Ridge: pure sky-bridge parkour with tiny rest stops.
+ buildWorld(6,'Sky bridges over the pits',{n:7,sw:3},[
+  ['run',560,{foe:1,gf:1}],['bridge',560,'zigzag'],['run',320,{haz:1,foe:1}],['bridge',640,'up'],['run',360,{foe:1,types:['plant']}],
+  ['bridge',600,'wave'],['run',420,{foe:1,haz:1}],['bridge',520,'hill'],['run',680,{foe:2,haz:1,led:2}]]),
+ // 7 Frost Peaks: climbs and island chains.
+ buildWorld(7,'Scale the frozen peaks',{n:8,sw:2},[
+  ['run',460,{foe:1,gf:2}],['stairs',840,5,'up',{foe:2,types:['walker','plant']}],['islands',2,{wmin:260,wmax:320,gmin:115,gmax:150,hz:.5}],
+  ['stairs',900,5,'pyramid',{foe:2,haz:1}],['islands',2,{wmin:260,wmax:320,gmin:115,gmax:150,hz:.5}],['stairs',800,4,'zigzag',{foe:2}],['run',520,{foe:2,haz:1,led:2}]]),
+ // 8 Starlight Citadel: a fortress of crowded arenas, and every bat swoops.
+ buildWorld(8,'The fortress is crawling with foes!',{n:4,sw:1},[
+  ['run',480,{foe:1}],['arena',820,{foe:5,haz:1}],['pit',120],['arena',900,{foe:6,haz:2}],['pit',125],['gauntlet',800,{sp:230,types:['walker','walker']}],
+  ['pit',130],['arena',920,{foe:6,haz:2,led:3}],['stairs',700,4,'up',{foe:2}],['run',480,{foe:2}]]),
+ // 9 Sunken Reef: reef plants, wave bridges and staircases.
+ buildWorld(9,'Reef plants, wave bridges and stairs',{n:6,sw:3},[
+  ['run',460,{foe:1,gf:2}],['stairs',780,4,'pyramid',{foe:2,types:['plant']}],['bridge',600,'wave'],['arena',700,{foe:5,types:['plant','plant','walker'],haz:1}],
+  ['bridge',520,'zigzag'],['stairs',840,5,'up',{foe:2,types:['plant','walker']}],['islands',3,{wmin:250,wmax:300,gmin:110,gmax:145,hz:.3,types:['plant','plant']}],['run',560,{foe:2,haz:1,led:2}]]),
+ // 10 Storm Spire: long open stretches, few walkers, a sky full of swoopers.
+ buildWorld(10,'Swoopers! Watch the skies',{n:8,sw:1},[
+  ['run',560,{foe:1,gf:2}],['pit',110],['run',700,{foe:1,haz:1,led:3}],['pit',120],['run',760,{haz:2,led:3,gf:2}],['pit',125],['run',700,{foe:1,haz:1,led:3}],
+  ['pit',130],['run',780,{haz:2,led:3,foe:1}],['pit',135],['run',720,{foe:1,haz:1,led:2}],['pit',140],['run',820,{haz:2,led:3,gf:2}],['pit',140],['run',620,{foe:1,haz:1,led:2}]]),
+ // 11 Autumn Grove: tangled islands, zigzag stairs, a gauntlet and a hill bridge.
+ buildWorld(11,'A tangled trail of islands and stairs',{n:6,sw:2},[
+  ['run',500,{foe:1,gf:2}],['islands',3,{wmin:220,wmax:420,gmin:120,gmax:150,hz:.4}],['stairs',820,4,'zigzag',{foe:2,haz:1}],
+  ['islands',3,{wmin:230,wmax:400,gmin:125,gmax:150,hz:.5}],['gauntlet',700,{sp:240}],['bridge',480,'hill'],['stairs',760,4,'up',{foe:2}],['run',560,{foe:2,haz:1,led:2}]]),
+ // 12 Dream Core: the finale mixes everything.
+ buildWorld(12,'The final dash — a bit of everything',{n:10,sw:2},[
+  ['run',500,{foe:1,gf:2}],['bridge',560,'zigzag'],['stairs',840,5,'pyramid',{foe:2,haz:1}],['islands',2,{wmin:250,wmax:320,gmin:120,gmax:150,hz:.5}],
+  ['gauntlet',800,{sp:240}],['bridge',640,'up'],['arena',860,{foe:6,haz:2,led:2}],['bridge',520,'wave'],['stairs',700,4,'zigzag',{foe:2,haz:1}],['run',700,{foe:3,haz:1,led:2}]])
+);
+
+// ---------- Rideable Cloud Pony (World MOUNT_LEVEL) ----------
+// Press E near a pony (or land on its back) to ride. Riding = faster, higher jumps, and you ram foes.
+// A thorn/spike hit costs you the pony instead of a life. E again dismounts and leaves the pony standing.
+function poof(x,y){for(let i=0;i<10;i++)puffs.push({x,y,vx:(Math.random()-.5)*5,vy:-Math.random()*4-1,t:0});}
+function ride(m){
+ const bottom=m.y+m.h;m.active=false;
+ player.riding=true;player.mount=m;player.w=46;player.h=74;player.x=m.x;player.y=bottom-74;player.vy=0;player.jumps=0;player.face=m.face||1;
+ poof(m.x+23,bottom-20);
+}
+function dismount(){
+ const m=player.mount,bottom=player.y+player.h;
+ if(m){m.active=true;m.x=player.x;m.y=bottom-m.h;m.vy=0;m.cool=30;m.face=player.face;}
+ player.riding=false;player.mount=null;player.w=34;player.h=48;player.y=bottom-48;player.x+=6;
+}
+function loseMount(silent){
+ if(!player.riding)return;
+ const bottom=player.y+player.h;if(!silent)poof(player.x+23,bottom-20);
+ player.riding=false;player.mount=null;player.w=34;player.h=48;player.y=bottom-48;player.x+=6;
+}
+function updateMounts(){
+ mounts.forEach(m=>{
+  if(!m.active)return;
+  if(m.cool>0)m.cool--;
+  m.near=false;
+  const ob=m.y+m.h;m.vy+=GRAV;m.y+=m.vy;
+  platforms.forEach(p=>{if(m.x+m.w>p.x&&m.x<p.x+p.w&&m.y+m.h>=p.y&&ob<=p.y+5&&m.vy>=0){m.y=p.y-m.h;m.vy=0;}});
+  if(m.y>H+100)m.active=false;
+ });
+ if(player.riding){if(eQueued)dismount();}
+ else for(const m of mounts){
+  if(!m.active||m.cool>0)continue;
+  m.near=hit(player,{x:m.x-28,y:m.y-20,w:m.w+56,h:m.h+40});
+  const land=player.vy>0&&player.x+player.w>m.x+6&&player.x<m.x+m.w-6&&player.y+player.h>m.y-6&&player.y+player.h<m.y+16;
+  if((eQueued&&m.near)||land){ride(m);break;}
+ }
+ eQueued=false;
+ puffs.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=.15;p.t++;});puffs=puffs.filter(p=>p.t<30);
+}
+function drawPony(x,y,left,anim,moving,airborne,idle){
+ const w=46,st=moving?Math.sin(anim):0,yy=y+(idle?Math.sin(menuT*.08)*1.5:0),rb=['#ff5c7a','#ffd34d','#5ce08a','#5cc8ff'];
+ g.save();if(left){g.translate(x+w,0);g.scale(-1,1);}else g.translate(x,0);
+ rb.forEach((col,i)=>{g.fillStyle=col;g.fillRect(-7+i*2,yy+8+i*5,10,5);});
+ g.fillStyle='#e870ae';
+ if(airborne){g.fillRect(6,yy+27,12,7);g.fillRect(28,yy+27,12,7);}
+ else{g.fillRect(6+st*5,yy+26,7,12);g.fillRect(15-st*5,yy+26,7,12);g.fillRect(26+st*5,yy+26,7,12);g.fillRect(35-st*5,yy+26,7,12);}
+ g.fillStyle='#ff9bd0';g.beginPath();g.roundRect(2,yy+8,38,20,9);g.fill();
+ g.beginPath();g.roundRect(33,yy,14,17,5);g.fill();
+ g.fillStyle='#fff3a6';g.beginPath();g.moveTo(41,yy+1);g.lineTo(44,yy-10);g.lineTo(46,yy+1);g.closePath();g.fill();
+ rb.forEach((col,i)=>{g.fillStyle=col;g.fillRect(29,yy+1+i*4,5,4);});
+ g.fillStyle='#2a2347';g.fillRect(41,yy+5,3,4);
+ g.restore();
+}
+
+// Flying enemies: bats patrol in a wavy line; from world 3 every third one is a red swooper that dives at you.
+function makeFlyers(map){
+ const r=rng(level*131+7),n=map.fly.n,out=[];
+ const x0=450,x1=map.gate-250,step=(x1-x0)/n;
+ for(let i=0;i<n;i++){
+  let cx=Math.round(x0+step*(i+.5)+(r()-.5)*step*.4);const range=Math.round(70+r()*60),by=Math.round(250+r()*90);
+  // keep every flyer over solid ground: confine its patrol (and dives) to the nearest ground section
+  const seg=nearestSeg(map,cx);let sMin=seg[0]+12,sMax=seg[0]+seg[1]-46;if(sMax<sMin)sMin=sMax=seg[0]+seg[1]/2;
+  cx=Math.max(sMin,Math.min(sMax,cx));
+  const sw=map.fly.sw,swoop=sw>0&&i%sw===(sw>1?1:0);
+  out.push({x:cx,y:by,baseY:by,minX:Math.max(sMin,cx-range),maxX:Math.min(sMax,cx+range),sMin,sMax,cx,w:34,h:28,alive:true,type:'flyer',dir:i%2?-1:1,speed:(swoop?.9:1.1)+level*.04,phase:r()*6,swoop,mode:'patrol',cd:60,tx:0,ty:0,t:0});
+ }
+ return out;
+}
+function updateFlyer(f){
+ f.phase+=.05;
+ if(!f.swoop){f.x+=f.dir*f.speed;if(f.x<f.minX||f.x>f.maxX)f.dir*=-1;f.y=f.baseY+Math.sin(f.phase)*22;return;}
+ if(f.cd>0)f.cd--;
+ if(f.mode==='patrol'){
+  f.x+=f.dir*f.speed;if(f.x<f.minX||f.x>f.maxX)f.dir*=-1;
+  f.y=f.baseY+Math.sin(f.phase)*14;
+  if(f.cd<=0&&Math.abs(player.x-f.x)<220&&player.y>f.y-20){f.mode='dive';f.tx=Math.max(f.sMin,Math.min(f.sMax,player.x));f.ty=Math.min(player.y,floorY-f.h-4);f.t=0;}
+ }else if(f.mode==='dive'){
+  const dx=f.tx-f.x,dy=f.ty-f.y,d=Math.hypot(dx,dy)||1;
+  f.x+=dx/d*3.6;f.y+=dy/d*3.6;f.t++;
+  if(d<8||f.t>60){f.mode='return';f.cd=150;}
+ }else{
+  const dx=f.cx-f.x,dy=f.baseY-f.y,d=Math.hypot(dx,dy)||1;
+  f.x+=dx/d*2.2;f.y+=dy/d*2.2;
+  if(d<6)f.mode='patrol';
+ }
+}
+function drawFlyer(f){
+ const fl=Math.sin(menuT*.35+f.phase*3),x=f.x,y=f.y,sw=f.swoop;
+ g.fillStyle=sw?'#a8223f':'#4b3590';
+ g.beginPath();g.moveTo(x+17,y+14);g.lineTo(x-10,y+2+fl*11);g.lineTo(x+4,y+22);g.closePath();g.fill();
+ g.beginPath();g.moveTo(x+17,y+14);g.lineTo(x+44,y+2+fl*11);g.lineTo(x+30,y+22);g.closePath();g.fill();
+ g.fillStyle=sw?'#ff6b86':'#8f72e6';g.beginPath();g.ellipse(x+17,y+15,15,13,0,0,7);g.fill();
+ g.fillStyle=sw?'#ff6b86':'#8f72e6';g.fillRect(x+5,y-1,6,8);g.fillRect(x+23,y-1,6,8);
+ g.fillStyle='#fff';g.fillRect(x+8,y+9,7,8);g.fillRect(x+20,y+9,7,8);
+ g.fillStyle='#2a2347';g.fillRect(x+11,y+12,4,5);g.fillRect(x+23,y+12,4,5);
+ g.fillStyle='#fff';g.fillRect(x+11,y+21,3,5);g.fillRect(x+21,y+21,3,5);
+}
+function buildLevel(){
+ const map=levelMaps[level-1];worldW=map.width;theme=themes[level-1];
+ player={x:60,y:390,w:34,h:48,vx:0,vy:0,ground:false,jumps:0,held:false,inv:0,dashTime:0,dashCooldown:0,starTime:0,starCooldown:0,starReady:false,anim:0,safeX:60,safeY:390,face:1,riding:false,mount:null,standOn:null,dropFrom:null,dropT:0};
+ platforms=map.platforms.map(([x,w])=>({x,y:floorY,w,h:70})).concat(map.ledges.map(([x,y,w])=>({x,y,w,h:18})));
+ veggies=map.fruit.map(([x,y])=>({x,y,taken:false}));
+ coins=map.coins.map(([x,y])=>({x,y,taken:false}));
+ starItems=map.stars.map(([x,y])=>({x,y,taken:false}));
+ hearts=map.hearts.map(([x,y])=>({x,y,taken:false}));lifeFlash=0;
+ const spd=.65+(level-1)*.05;
+ foes=map.enemies.map(([x,minX,maxX,tp],i)=>({x,y:floorY-34,dir:i%2?-1:1,minX,maxX,w:34,h:34,alive:true,type:tp||'walker',baseY:floorY-34,phase:0,speed:spd}));
+ // roughly 1 in 3 ground walkers is a sprinter (random each run, 1.5x-2.1x faster)
+ foes.forEach(f=>{if(f.type==='walker'&&Math.random()<.35){f.speed=spd*(1.5+Math.random()*.6);f.fast=true;}});
+ // keep every ground enemy on solid ground: confine its patrol to the ground section it stands on
+ foes.forEach(f=>{
+  const seg=nearestSeg(map,f.x+f.w/2),lo=seg[0]+4,hi=seg[0]+seg[1]-f.w-4;
+  f.minX=Math.max(f.minX,lo);f.maxX=Math.min(f.maxX,hi);
+  if(f.minX>f.maxX)f.minX=f.maxX=Math.max(lo,Math.min(hi,f.x));
+  f.x=Math.max(f.minX,Math.min(f.maxX,f.x));
+ });
+ foes=foes.concat(makeFlyers(map));
+ mounts=[];puffs=[];eQueued=false;
+ if(level===MOUNT_LEVEL){const ps=map.platforms,mid=ps[Math.floor(ps.length/2)];[150,mid[0]+12].forEach(x=>mounts.push({x,y:floorY-38,w:46,h:38,vy:0,active:true,cool:0,near:false,face:1}));}
+ levelMs=0;newBest=false;
+ shots=[];goal={x:map.gate,y:floorY-95};cam=0;won=false;dead=false;cleared=false;saved=false;paused=false;
+ jumpQueued=false;dashQueued=false;burstQueued=false;introT=150;
+ hazards=map.hazards.map((x,i)=>({x,y:floorY-30,w:i%2?48:58,h:30,type:i%2?'spikes':'thorn',active:true}));
+}
+function startGame(lv){score=0;lives=3;coinCount=0;runMs=0;level=lv;buildLevel();state='play';clearKeys();}
+function clearKeys(){for(const k in keys)delete keys[k];}
+
+// ---------- Menus ----------
+function setUI(items,cols=1,focus=0){ui={items,cols,focus};}
+function showMenu(){
+ state='menu';clearKeys();
+ const mk=(label,fn,y,sub)=>({x:W/2-170,y,w:340,h:50,label,sub,enabled:true,fn});
+ const items=[mk('New Adventure',()=>chooseChar(1),240)];
+ if(unlocked>1)items.push(mk('Continue — World '+unlocked,()=>chooseChar(unlocked),0));
+ items.push(mk('World Select',showWorlds,0),mk('How to Play',showHelp,0));
+ items.forEach((it,i)=>it.y=240+i*62);
+ setUI(items);
+}
+function showWorlds(){
+ state='worlds';
+ const items=[];
+ for(let i=0;i<TOTAL;i++)items.push({x:157+(i%4)*165,y:128+Math.floor(i/4)*88,w:150,h:78,label:String(i+1),sub:worldNames[i],enabled:i<unlocked,fn:()=>chooseChar(i+1),world:true});
+ items.push({x:W/2-100,y:432,w:200,h:46,label:'Back',enabled:true,fn:showMenu});
+ setUI(items,4,Math.min(unlocked-1,TOTAL-1));
+}
+function showHelp(){state='help';setUI([{x:W/2-100,y:430,w:200,h:46,label:'Back',enabled:true,fn:showMenu}]);}
+// Character select: shown before every run; the last pick is remembered.
+function chooseChar(lv){
+ pendingLevel=lv;state='chars';
+ const items=CHARS.map((c,i)=>({x:45+i*225,y:95,w:210,h:330,label:c.name,enabled:true,fn:()=>pickChar(i),card:i}));
+ items.push({x:W/2-100,y:440,w:200,h:46,label:'Back',enabled:true,fn:showMenu});
+ setUI(items,4,charIdx);
+}
+function pickChar(i){charIdx=i;save();startGame(pendingLevel);}
+function activate(i){const it=ui.items[i];if(it&&it.enabled)it.fn();}
+function nav(dx,dy){
+ const n=ui.items.length;let f=ui.focus;
+ if(dx)f=Math.max(0,Math.min(n-1,f+dx));
+ if(dy){let t=f+dy*ui.cols;if(t>=n)t=(f<n-1)?n-1:f;if(t<0)t=f;f=t;}
+ ui.focus=f;
+}
+function menuKey(k){
+ if(k==='arrowup'||k==='w')nav(0,-1);
+ else if(k==='arrowdown'||k==='s')nav(0,1);
+ else if(k==='arrowleft'||k==='a')nav(ui.cols>1?-1:0,ui.cols>1?0:-1);
+ else if(k==='arrowright'||k==='d')nav(ui.cols>1?1:0,ui.cols>1?0:1);
+ else if(k==='enter'||k===' '||k==='z'||k==='x')activate(ui.focus);
+ else if(k==='escape'&&state!=='menu')showMenu();
+}
+function mousePos(e){const r=c.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height];}
+function overItem(mx,my){return ui.items.findIndex(it=>mx>=it.x&&mx<=it.x+it.w&&my>=it.y&&my<=it.y+it.h);}
+c.addEventListener('mousemove',e=>{if(state==='play')return;const[mx,my]=mousePos(e),i=overItem(mx,my);if(i>=0)ui.focus=i;c.style.cursor=i>=0?'pointer':'default';});
+c.addEventListener('click',e=>{c.focus();if(state==='play')return;const[mx,my]=mousePos(e),i=overItem(mx,my);if(i>=0){ui.focus=i;activate(i);}});
+
+// ---------- Input ----------
+addEventListener('keydown',e=>{
+ const k=e.key.toLowerCase();
+ if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(k))e.preventDefault();
+ if(state!=='play'){menuKey(k);return;}
+ if(k==='escape'){showMenu();return;}
+ if(k==='p'){paused=!paused;return;}
+ if(k==='r'){startGame(level);return;}
+ if((won||dead)&&k==='enter'){showMenu();return;}
+ keys[k]=true;
+ if(k===' '||k==='arrowup'||k==='w')jumpQueued=true;
+ if(k==='control')dashQueued=true;
+ if(k==='q')burstQueued=true;
+ if(k==='e')eQueued=true;
+});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+addEventListener('blur',clearKeys);
+const hit=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
+const mod=(a,m)=>((a%m)+m)%m;
+
+// ---------- Drawing ----------
+function drawBackground(camX,th){
+ let sky=g.createLinearGradient(0,0,0,H);sky.addColorStop(0,th[0]);sky.addColorStop(1,th[1]);g.fillStyle=sky;g.fillRect(0,0,W,H);
+ if(th[5]){g.fillStyle='#fff';for(let i=0;i<40;i++){const x=mod(i*97-camX*.05,W),y=(i*53)%300+10,tw=(Math.sin(menuT*.04+i)+1)/2;g.globalAlpha=.35+tw*.65;g.fillRect(x,y,i%3?2:3,i%3?2:3);}g.globalAlpha=1;}
+ g.fillStyle=th[2];for(let i=0;i<5;i++){const x=mod(i*340-camX*.25,1700)-200;g.beginPath();g.ellipse(x,470,180,100,0,0,Math.PI*2);g.fill();}
+ for(let i=0;i<8;i++){const x=mod(i*260-camX*.12,1100)-120;g.fillStyle=th[5]?'rgba(200,210,255,.35)':'rgba(255,255,255,.8)';g.beginPath();g.arc(x+40,90+i%3*55,28,0,7);g.arc(x+70,80+i%3*55,38,0,7);g.arc(x+105,95+i%3*55,25,0,7);g.fill();}
+}
+function drawHero(px,py0,left,anim,moving,airborne,run,held,ch=charIdx){
+ const C=CHARS[ch],stride=moving&&!airborne?Math.sin(anim):0;
+ const bob=moving&&!airborne?Math.abs(Math.sin(anim))*(run?4:2):0;
+ const py=py0-bob,pw=34;
+ g.save();
+ if(left){g.translate(px+pw,0);g.scale(-1,1);}else g.translate(px,0);
+ g.fillStyle=C.shirt;g.fillRect(4,py+23,pw-8,22);
+ g.fillStyle='#ef9b6a';g.fillRect(5,py+5,pw-10,22);
+ g.fillStyle=C.hat;g.fillRect(2,py+(airborne?-2:0),pw-4,10);
+ g.fillStyle=C.band;g.fillRect(2,py+10,pw-4,7);
+ if(ch===1){g.fillRect(-5,py+11,7,3);g.fillRect(-8,py+14,6,2);}
+ if(ch===2){g.fillStyle='#fff';g.beginPath();g.arc(pw/2,py+(airborne?-2:0)-3,6,0,7);g.fill();}
+ g.fillStyle='#fff';g.fillRect(23,py+13,5,6);g.fillStyle='#30305a';g.fillRect(25,py+15,3,4);
+ g.fillStyle='#ef9b6a';
+ g.fillRect(0,py+25+stride*3,7,13);g.fillRect(pw-7,py+25-stride*3,7,13);
+ g.fillStyle=C.shoe;
+ if(airborne){g.fillRect(6,py+39,11,7);g.fillRect(19,py+36,11,7);}
+ else{g.fillRect(5+stride*5,py+42,11,7);g.fillRect(19-stride*5,py+42,11,7);}
+ if(held){g.fillStyle='#f7b83e';g.beginPath();g.ellipse(pw/2,py-8,12,14,0,0,7);g.fill();}
+ g.restore();
+}
+function drawGame(){
+ g.textAlign='left';g.clearRect(0,0,W,H);
+ drawBackground(cam,theme);
+ g.save();g.translate(-cam,0);
+ platforms.forEach(p=>{g.fillStyle=theme[4];g.fillRect(p.x,p.y,p.w,p.h);g.fillStyle=theme[3];g.fillRect(p.x,p.y,p.w,9);g.fillStyle='rgba(0,0,0,.2)';for(let x=p.x+8;x<p.x+p.w;x+=34)g.fillRect(x,p.y+20,18,8);});
+ coins.forEach(k=>{if(k.taken)return;g.fillStyle='#ffcf38';g.beginPath();g.arc(k.x,k.y,12,0,Math.PI*2);g.fill();g.strokeStyle='#fff3a5';g.lineWidth=3;g.stroke();g.fillStyle='#fff8ce';g.fillRect(k.x-2,k.y-7,4,14);});
+ hearts.forEach(h=>{if(h.taken)return;const by=h.y+Math.sin(performance.now()/140+h.x)*4;g.save();g.translate(h.x,by);
+  g.fillStyle='rgba(255,120,150,.28)';g.beginPath();g.arc(0,0,24,0,7);g.fill();
+  g.fillStyle='#ff4d6d';g.beginPath();g.moveTo(0,13);g.bezierCurveTo(-22,-2,-12,-20,0,-8);g.bezierCurveTo(12,-20,22,-2,0,13);g.fill();
+  g.strokeStyle='#fff';g.lineWidth=2;g.stroke();g.fillStyle='rgba(255,255,255,.7)';g.fillRect(-9,-9,5,4);g.restore();});
+ starItems.forEach(s=>{if(s.taken)return;g.save();g.translate(s.x,s.y);g.fillStyle='#ffe34d';g.beginPath();for(let i=0;i<10;i++){let r=i%2?9:18,a=-Math.PI/2+i*Math.PI/5;g.lineTo(Math.cos(a)*r,Math.sin(a)*r);}g.closePath();g.fill();g.strokeStyle='#fff8b0';g.stroke();g.restore();});
+ hazards.forEach(h=>{g.fillStyle=h.type==='spikes'?'#dc526e':'#a54d39';g.beginPath();g.moveTo(h.x,h.y+h.h);g.lineTo(h.x+h.w*.18,h.y+4);g.lineTo(h.x+h.w*.36,h.y+h.h);g.lineTo(h.x+h.w*.55,h.y+2);g.lineTo(h.x+h.w*.76,h.y+h.h);g.lineTo(h.x+h.w,h.y+8);g.lineTo(h.x+h.w,h.y+h.h);g.closePath();g.fill();g.strokeStyle='#ffe3a2';g.lineWidth=2;g.stroke();});
+ veggies.forEach(v=>{if(v.taken)return;g.fillStyle='#f7b83e';g.beginPath();g.ellipse(v.x,v.y+10,13,17,0,0,7);g.fill();g.fillStyle='#3cae59';g.beginPath();g.ellipse(v.x+1,v.y-7,7,13,-.5,0,7);g.fill();g.fillStyle='#fff3a6';g.beginPath();g.arc(v.x-4,v.y+5,3,0,7);g.fill();});
+ foes.forEach(f=>{if(!f.alive)return;
+  if(f.type==='flyer')drawFlyer(f);else if(f.type==='plant'){g.fillStyle='#287d49';g.fillRect(f.x+13,f.y+18,8,20);g.fillStyle='#49b85d';g.fillRect(f.x+7,f.y+28,20,6);g.fillStyle='#d95065';g.beginPath();g.ellipse(f.x+17,f.y+14,19,16,0,0,Math.PI*2);g.fill();g.fillStyle='#fff';g.fillRect(f.x+7,f.y+9,7,8);g.fillRect(f.x+20,f.y+9,7,8);g.fillStyle='#2a2347';g.fillRect(f.x+9,f.y+12,4,5);g.fillRect(f.x+22,f.y+12,4,5);g.fillStyle='#fff';for(let t=0;t<5;t++)g.fillRect(f.x+2+t*7,f.y+22,3,5);
+  }else{g.fillStyle=f.fast?'#f08a24':'#d95b83';g.beginPath();g.roundRect(f.x,f.y,f.w,f.h,10);g.fill();g.fillStyle='#fff';g.fillRect(f.x+7,f.y+9,7,8);g.fillRect(f.x+21,f.y+9,7,8);g.fillStyle='#2a2347';g.fillRect(f.x+10,f.y+12,4,5);g.fillRect(f.x+24,f.y+12,4,5);g.fillStyle='#633b72';g.fillRect(f.x+4,f.y+f.h-5,10,7);g.fillRect(f.x+21,f.y+f.h-5,10,7);}});
+ shots.forEach(s=>{g.fillStyle='#ffcf4d';g.beginPath();g.ellipse(s.x,s.y,15,11,0,0,7);g.fill();g.fillStyle='#4ac56c';g.fillRect(s.x-3,s.y-16,6,9);});
+ mounts.forEach(m=>{if(!m.active)return;drawPony(m.x,m.y,m.face<0,0,false,false,true);
+  if(m.near&&!player.riding){g.fillStyle='rgba(37,38,78,.9)';g.beginPath();g.roundRect(m.x-5,m.y-36,56,22,6);g.fill();g.fillStyle='#ffe58a';g.font='bold 14px system-ui';g.textAlign='center';g.fillText('E: ride',m.x+23,m.y-20);g.textAlign='left';}});
+ g.fillStyle='#ffdc67';g.fillRect(goal.x,goal.y,18,95);g.fillStyle='#fff5b8';g.fillRect(goal.x+18,goal.y+12,62,12);g.fillStyle='#f16d8a';g.fillRect(goal.x+18,goal.y+24,48,22);g.fillStyle='#fff';g.fillRect(goal.x+18,goal.y+46,32,12);
+ if(player.inv%8<5){
+  const moving=Math.abs(player.vx)>.1,airborne=!player.ground;
+  if(player.riding){
+   drawPony(player.x,player.y+36,player.face<0,player.anim,moving&&!airborne,airborne,false);
+   drawHero(player.x+6,player.y,player.face<0,0,false,false,false,player.held);
+  }else drawHero(player.x,player.y,player.face<0,player.anim,moving,airborne,keys.shift&&moving&&!airborne,player.held);
+ }
+ puffs.forEach(p=>{g.globalAlpha=1-p.t/30;g.fillStyle='#ffd1ec';g.beginPath();g.arc(p.x,p.y,7-p.t/6,0,7);g.fill();});g.globalAlpha=1;
+ g.restore();
+ // HUD
+ g.fillStyle='#25264e';g.fillRect(15,15,380,82);g.fillStyle='#fff';g.font='bold 21px system-ui';g.fillText('★ '+score+'   WORLD '+level+'/'+TOTAL,28,42);
+ g.font='14px system-ui';g.fillText('Coins: '+coinCount+'/'+coins.length+' · '+CHARS[charIdx].name+' · Star item: '+(player.starReady?'READY (Q)':'find one'),28,64);
+ g.fillText(player.riding?'RIDING! E: dismount · X/Z turnips · Ctrl dash':level===MOUNT_LEVEL?'E: ride a pony · X/Z turnips · Ctrl dash · P pause':'Turnips: X / Z · Dash: Ctrl · Sprint: Shift · P pause',28,84);
+ // life counter, top centre
+ {const bx=W/2-62,by=15;g.fillStyle=lifeFlash>0&&lifeFlash%10<5?'#5a2a55':'#25264e';g.beginPath();g.roundRect(bx,by,124,50,12);g.fill();
+  g.strokeStyle=lives<=1?'#ff6b6b':'#ffb3c6';g.lineWidth=2;g.stroke();
+  g.save();g.translate(bx+30,by+27);g.scale(.9,.9);g.fillStyle='#ff4d6d';g.beginPath();g.moveTo(0,13);g.bezierCurveTo(-22,-2,-12,-20,0,-8);g.bezierCurveTo(12,-20,22,-2,0,13);g.fill();g.restore();
+  g.fillStyle='#fff';g.font='bold 28px system-ui';g.textAlign='left';g.fillText('× '+lives,bx+54,by+36);
+  if(lifeFlash>0){g.fillStyle='#ffd1dc';g.font='bold 16px system-ui';g.textAlign='center';g.fillText('+1 LIFE!',W/2,by+76-(70-lifeFlash)*.3);g.textAlign='left';}}
+ // stopwatch
+ g.fillStyle='#25264e';g.fillRect(W-195,15,180,58);g.textAlign='left';
+ g.fillStyle='#9aa0d0';g.font='bold 12px system-ui';g.fillText('TIME',W-182,33);g.font='12px system-ui';g.fillText(bestTimes[level-1]?'Best '+fmt(bestTimes[level-1]):'Best --',W-110,33);
+ g.fillStyle='#fff';g.font='bold 26px ui-monospace,Menlo,Consolas,monospace';g.fillText(fmt(levelMs),W-182,60);
+ // world intro banner
+ if(introT>0&&!cleared){introT--;g.globalAlpha=Math.min(1,introT/40);g.textAlign='center';g.fillStyle='rgba(22,24,54,.7)';g.fillRect(0,170,W,90);g.fillStyle='#ffe58a';g.font='bold 38px system-ui';g.fillText('WORLD '+level+' — '+worldNames[level-1],W/2,225);g.font='bold 18px system-ui';g.fillStyle='#ffd1ec';g.fillText(levelMaps[level-1].tag,W/2,250);g.globalAlpha=1;g.textAlign='left';}
+ if(won||dead||cleared||paused){
+  g.fillStyle='rgba(22,24,54,.78)';g.fillRect(0,0,W,H);g.textAlign='center';g.fillStyle='#ffe58a';g.font='bold 48px system-ui';
+  const t=paused?'PAUSED':won?'DREAMLAND SAVED!':cleared?'WORLD '+level+' CLEARED!':'TRY AGAIN!';
+  const s=paused?'P to resume · Esc for main menu':won?'You beat all '+TOTAL+' worlds! Enter: main menu · R: replay world '+TOTAL:cleared?'Next up: '+worldNames[level]+'...':'R: retry this world · Enter: main menu';
+  g.fillText(t,W/2,H/2-15);g.fillStyle='#fff';g.font='22px system-ui';g.fillText(s,W/2,H/2+35);
+  if(cleared||won){g.font='bold 24px system-ui';g.fillStyle='#8fe3ff';g.fillText('Time '+fmt(lastTime)+(newBest?' · NEW BEST!':' · Best '+fmt(bestTimes[level-1])),W/2,H/2+75);}
+  if(won){g.font='18px system-ui';g.fillStyle='#c9cffa';g.fillText('Total run time '+fmt(runMs),W/2,H/2+107);}
+  if(won||dead){g.font='16px system-ui';g.fillStyle='#c9cffa';g.fillText('Score '+score+' · Best '+best,W/2,won?H/2+137:H/2+70);}
+  g.textAlign='left';
+ }
+}
+function drawBtn(it,i){
+ const f=i===ui.focus;
+ g.fillStyle=!it.enabled?'rgba(40,44,80,.6)':f?'#ffe58a':'rgba(37,38,78,.9)';
+ g.beginPath();g.roundRect(it.x,it.y,it.w,it.h,12);g.fill();
+ g.lineWidth=3;g.strokeStyle=f?'#fff':it.enabled?'#fff1b8':'#6a7099';g.stroke();
+ g.textAlign='center';
+ g.fillStyle=!it.enabled?'#8b91bb':f?'#25264e':'#fff';
+ if(it.world){
+  g.font='bold 30px system-ui';g.fillText(it.enabled?it.label:'🔒',it.x+it.w/2,it.y+37);
+  g.font='12px system-ui';g.fillText(it.enabled?it.sub:'Locked',it.x+it.w/2,it.y+63);
+ }else{
+  g.font='bold 22px system-ui';g.fillText(it.label,it.x+it.w/2,it.y+it.h/2+8);
+ }
+}
+function drawMenus(){
+ g.textAlign='left';
+ const th=state==='worlds'?themes[Math.min(ui.focus,TOTAL-1)]:themes[0];
+ drawBackground(menuT*1.5,th);
+ g.fillStyle=th[4];g.fillRect(0,floorY,W,70);g.fillStyle=th[3];g.fillRect(0,floorY,W,9);
+ g.fillStyle='rgba(0,0,0,.2)';for(let x=-mod(menuT*2.6,34);x<W;x+=34)g.fillRect(x,floorY+20,18,8);
+ if(state!=='chars')drawHero(110,floorY-48,false,menuT*.22,true,false,true,false);
+ g.textAlign='center';
+ if(state==='menu'){
+  const by=Math.sin(menuT*.05)*6;
+  g.font='bold 80px system-ui';g.fillStyle='#3a2a7a';g.fillText('DREAMLAND DASH',W/2+4,134+by+4);
+  g.fillStyle='#ffe58a';g.fillText('DREAMLAND DASH',W/2,134+by);
+  g.font='20px system-ui';g.fillStyle='#25264e';g.fillText(TOTAL+' worlds of turnip-tossing adventure',W/2,176);
+  ui.items.forEach(drawBtn);
+  g.font='15px system-ui';g.fillStyle='#25264e';g.fillText('Best score: '+best+' · ↑ ↓ + Enter, or click',W/2,520);
+ }else if(state==='worlds'){
+  g.font='bold 44px system-ui';g.fillStyle='#3a2a7a';g.fillText('WORLD SELECT',W/2+3,103);g.fillStyle='#ffe58a';g.fillText('WORLD SELECT',W/2,100);
+  ui.items.forEach(drawBtn);
+  const f=ui.items[ui.focus];
+  if(f&&f.world){g.font='bold 20px system-ui';g.fillStyle='#25264e';g.fillText(f.enabled?'World '+f.label+' — '+f.sub+(bestTimes[+f.label-1]?' · Best '+fmt(bestTimes[+f.label-1]):''):'Clear the previous world to unlock',W/2,416);}
+ }else if(state==='chars'){
+  g.font='bold 44px system-ui';g.fillStyle='#3a2a7a';g.fillText('CHOOSE YOUR HERO',W/2+3,73);g.fillStyle='#ffe58a';g.fillText('CHOOSE YOUR HERO',W/2,70);
+  ui.items.forEach((it,i)=>{
+   if(it.card===undefined){drawBtn(it,i);return;}
+   const C=CHARS[it.card],f=i===ui.focus,d=demo[it.card],cx=it.x+it.w/2;
+   // each card's hero hops using its own real jump physics
+   d.t++;
+   if(d.y>=0&&d.t>75){d.vy=-C.j1;d.y=-.01;d.t=0;d.dj=false;}
+   else if(d.y<0){if(!d.dj&&d.t>=Math.round(C.j1/C.g*.9)){d.vy=-C.j2;d.dj=true;}d.vy+=C.g;d.y+=d.vy;if(d.y>=0){d.y=0;d.vy=0;d.t=0;}}
+   g.fillStyle=f?'#3b4190':'rgba(37,38,78,.92)';g.beginPath();g.roundRect(it.x,it.y,it.w,it.h,16);g.fill();
+   g.lineWidth=f?5:3;g.strokeStyle=f?'#ffe58a':'#fff1b8';g.stroke();
+   g.textAlign='center';g.fillStyle='#ffe58a';g.font='bold 28px system-ui';g.fillText(C.name,cx,it.y+36);
+   g.fillStyle='#d8dcff';g.font='13px system-ui';C.blurb.forEach((ln,k)=>g.fillText(ln,cx,it.y+57+k*16));
+   const gy=it.y+238;g.fillStyle='rgba(255,255,255,.14)';g.fillRect(it.x+16,gy,it.w-32,3);
+   drawHero(cx-17,gy-48+d.y*.4,false,menuT*.22,false,d.y<0,false,false,it.card);
+   const stats=[['Speed',C.spd/1.5],['Jump',C.j1*C.j1/(2*C.g)/165],['Double',C.j2*C.j2/(2*C.g)/165],['Float',.06+.9*(1-C.g/GRAV)/.4]];
+   g.textAlign='left';g.font='13px system-ui';
+   stats.forEach(([lb,v],k)=>{const yy=it.y+262+k*17;g.fillStyle='#d8dcff';g.fillText(lb,it.x+18,yy);g.fillStyle='rgba(255,255,255,.15)';g.fillRect(it.x+92,yy-10,it.w-112,10);g.fillStyle='#ffe58a';g.fillRect(it.x+92,yy-10,(it.w-112)*Math.min(1,v),10);});
+  });
+  g.textAlign='center';g.font='15px system-ui';g.fillStyle='#25264e';g.fillText('← → to choose · Enter to start · Esc for menu',W/2,515);
+ }else if(state==='help'){
+  g.font='bold 44px system-ui';g.fillStyle='#3a2a7a';g.fillText('HOW TO PLAY',W/2+3,83);g.fillStyle='#ffe58a';g.fillText('HOW TO PLAY',W/2,80);
+  g.fillStyle='rgba(25,27,60,.88)';g.beginPath();g.roundRect(130,105,700,300,14);g.fill();
+  const L=[['Move','← → / A D'],['Jump (double jump!)','Space / ↑ / W'],['Drop through a ledge','↓ / S while standing on it'],['Sprint','Shift (+25% speed)'],['Dash','Ctrl (brief invincibility)'],['Pick up / throw turnip','X or Z'],['Star item','Grab ★, press Q to blast foes'],['Ride a Cloud Pony (World 4)','E near it · E again to hop off'],['Pause / Retry / Menu','P / R / Esc']];
+  g.font='18px system-ui';L.forEach(([a,b],i)=>{g.textAlign='left';g.fillStyle='#ffe58a';g.fillText(a,160,141+i*28);g.fillStyle='#fff';g.textAlign='right';g.fillText(b,800,141+i*28);});
+  g.textAlign='center';g.font='16px system-ui';g.fillStyle='#c9cffa';g.fillText('Stomp or turnip-toss creatures (bats too!), dodge thorns and spikes, reach the star gate!',W/2,392);
+  ui.items.forEach(drawBtn);
+ }
+ g.textAlign='left';
+}
+
+// ---------- Update ----------
+function update(){
+ if(won||dead){if(!saved){best=Math.max(best,score);save();saved=true;}return;}
+ if(cleared){if(--clearT<=0){level++;buildLevel();}return;}
+ let left=keys.arrowleft||keys.a,right=keys.arrowright||keys.d;
+ const sprint=keys.shift?1.25:1;
+ const C=CHARS[charIdx],base=2.15*C.spd*(player.riding?1.35:1);
+ player.vx=left?-base*sprint:right?base*sprint:0;player.x+=player.vx;
+ if(player.vx<0)player.face=-1;else if(player.vx>0)player.face=1;
+ if(Math.abs(player.vx)>.1&&player.ground)player.anim+=Math.abs(player.vx)*(keys.shift?0.22:0.16);
+ if(jumpQueued){if(player.ground||player.jumps<2){player.vy=-(player.jumps===0?C.j1:C.j2)*(player.riding?1.13:1);player.ground=false;player.jumps++;}jumpQueued=false;}
+ // Down / S while standing on a floating ledge: drop through it (ground stays solid)
+ if((keys.arrowdown||keys.s)&&player.ground&&player.standOn&&player.standOn.y<floorY){player.dropFrom=player.standOn;player.dropT=14;player.ground=false;player.y+=3;player.vy=Math.max(player.vy,1.5);player.jumps=Math.max(player.jumps,1);}
+ if(player.dropT>0)player.dropT--;else player.dropFrom=null;
+ const oldBottom=player.y+player.h;player.vy+=C.g;player.y+=player.vy;player.ground=false;player.standOn=null;
+ platforms.forEach(p=>{if(p===player.dropFrom)return;if(player.x+player.w>p.x&&player.x<p.x+p.w&&player.y+player.h>=p.y&&oldBottom<=p.y+5&&player.vy>=0){player.y=p.y-player.h;player.vy=0;player.ground=true;player.standOn=p;player.jumps=0;player.safeX=Math.max(p.x+2,Math.min(p.x+p.w-player.w-2,player.x));player.safeY=p.y-player.h-2;}});
+ player.x=Math.max(0,Math.min(worldW-player.w,player.x));
+ updateMounts();
+ if(player.y>H+100){loseMount(true);lives--;if(lives<=0)dead=true;else{player.x=player.safeX;player.y=player.safeY;player.vy=0;player.inv=90;}}
+
+ if(dashQueued){if(player.dashCooldown<=0){player.dashTime=22;player.dashCooldown=90;player.inv=Math.max(player.inv,35);}dashQueued=false;}
+ if(player.dashTime>0){player.x+=(right?1:left?-1:(player.vx<0?-1:1))*5.2;player.dashTime--;}
+ if(player.dashCooldown>0)player.dashCooldown--;
+ if(lifeFlash>0)lifeFlash--;
+ hearts.forEach(h=>{if(!h.taken&&Math.abs(h.x-(player.x+player.w/2))<30&&Math.abs(h.y-(player.y+player.h/2))<40){h.taken=true;score+=100;if(lives<MAXLIVES)lives++;lifeFlash=70;poof(h.x,h.y);}});
+ starItems.forEach(s=>{if(!s.taken&&Math.abs(s.x-(player.x+player.w/2))<32&&Math.abs(s.y-(player.y+player.h/2))<42){s.taken=true;player.starReady=true;score+=50;}});
+ if(burstQueued){if(player.starReady){player.starReady=false;player.starTime=100;player.inv=Math.max(player.inv,100);foes.forEach(f=>{if(f.alive&&Math.abs(f.x-player.x)<175&&Math.abs(f.y-player.y)<130){f.alive=false;score+=150;}});}burstQueued=false;}
+ if(player.starTime>0)player.starTime--;
+
+ if(player.inv>0)player.inv--;
+ coins.forEach(k=>{if(!k.taken&&Math.abs(k.x-(player.x+player.w/2))<30&&Math.abs(k.y-(player.y+player.h/2))<38){k.taken=true;coinCount++;score+=25;}});
+ if(keys.x||keys.z){if(!player.held){let v=veggies.find(v=>!v.taken&&Math.abs(v.x-(player.x+player.w/2))<68&&Math.abs(v.y-(player.y+player.h/2))<105);if(v){v.taken=true;player.held=true;score+=10;}}else{shots.push({x:player.x+player.w/2,y:player.y+8,vx:player.face*8});player.held=false;}keys.x=keys.z=false;}
+ foes.forEach(f=>{if(!f.alive)return;if(f.type==='flyer')updateFlyer(f);else if(f.type==='plant'){f.phase+=.06;f.y=f.baseY+Math.sin(f.phase)*5;}else{f.x+=f.dir*f.speed;if(f.x<f.minX||f.x>f.maxX)f.dir*=-1;}});
+ shots.forEach(s=>{s.x+=s.vx;foes.forEach(f=>{if(f.alive&&Math.abs(s.x-(f.x+f.w/2))<27&&Math.abs(s.y-(f.y+f.h/2))<30){f.alive=false;score+=100;s.hit=true;}});});shots=shots.filter(s=>!s.hit&&s.x>cam-50&&s.x<cam+W+100);
+ foes.forEach(f=>{if(f.alive&&hit(player,f)){if(player.riding){f.alive=false;score+=100;poof(f.x+17,f.y+14);}else if(player.vy>1&&player.y+player.h-f.y<18){f.alive=false;player.vy=-8;score+=100;}else if(player.inv===0){lives--;player.inv=100;player.vy=-7;if(lives<=0)dead=true;}}});
+ hazards.forEach(h=>{if(player.inv===0&&hit(player,h)){
+  if(player.riding){loseMount();player.inv=95;player.vy=-6;player.x=Math.max(0,player.x-55);}
+  else{lives--;player.inv=95;player.vy=-6;player.x=Math.max(0,player.x-55);if(lives<=0)dead=true;}
+ }});
+ if(player.x>goal.x-15){
+  best=Math.max(best,score);
+  lastTime=levelMs;runMs+=levelMs;newBest=!bestTimes[level-1]||levelMs<bestTimes[level-1];if(newBest)bestTimes[level-1]=Math.round(levelMs);
+  if(level<TOTAL){unlocked=Math.max(unlocked,level+1);save();cleared=true;clearT=110;}
+  else{unlocked=TOTAL;won=true;save();}
+ }
+ cam=Math.max(0,Math.min(worldW-W,player.x-W*.38));
+}
+function loop(){
+ menuT++;
+ const now=performance.now(),dt=Math.min(now-lastT,50);lastT=now;
+ if(state==='play'){if(!paused){if(!won&&!dead&&!cleared)levelMs+=dt;update();}drawGame();}else drawMenus();
+ requestAnimationFrame(loop);
+}
+showMenu();loop();
+})();
+</script></body></html>
